@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>M2 Miner - Advanced Web3 Dashboard</title>
+    <meta name="description" content="Complex Proof of Work Blockchain Mining Dashboard with MetaMask integration">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=JetBrains+Mono:wght@400;700&family=Outfit:wght@500;700;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+    <!-- Include CryptoJS for client-side SHA-256 hashing -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
+</head>
+<body>
+    <div class="background-animation"></div>
+    <div class="grid-layout">
+        <!-- Sidebar / Navigation -->
+        <aside class="sidebar glass-panel">
+            <div class="logo">
+                <div class="cube spinner-cube"></div>
+                <h1>M2<span class="neon-text">Miner</span></h1>
+            </div>
+
+            <div class="metamask-section">
+                <button id="connect-wallet-btn" class="metamask-btn glow-on-hover">
+                    <img src="https://upload.wikimedia.org/wikipedia/commons/3/36/MetaMask_Fox.svg" alt="MetaMask" width="24" height="24">
+                    Connect MetaMask
+                </button>
+                <button id="local-wallet-btn" class="metamask-btn glow-on-hover" style="border-color: var(--secondary); color: var(--secondary); background: rgba(16, 185, 129, 0.1);">
+                    Local Wallet
+                </button>
+                <div id="wallet-status" class="wallet-status hidden">
+                    <div class="status-indicator online"></div>
+                    <span id="address-display" class="truncate">0x...</span>
+                </div>
+            </div>
+
+            <nav class="nav-menu">
+                <a href="#" class="nav-item active" data-tab="dashboard">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
+                    Dashboard
+                </a>
+                <a href="#" class="nav-item" data-tab="swap">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 3h5v5"></path><path d="M4 20L21 3"></path><path d="M21 16v5h-5"></path><path d="M15 15l6 6"></path><path d="M4 4l5 5"></path></svg>
+                    Swap DEX
+                </a>
+            </nav>
+            
+            <div class="network-stats">
+                <h4>Network Status</h4>
+                <div class="stat-row">
+                    <span>Difficulty:</span>
+                    <span id="network-difficulty" class="neon-text">2</span>
+                </div>
+                <div class="stat-row">
+                    <span>Target:</span>
+                    <span id="network-target" class="mono-text">00...</span>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <!-- Top Header (Balances) -->
+            <header class="top-header glass-panel">
+                <div class="balance-card">
+                    <h3>M2Coin Balance</h3>
+                    <div class="balance">
+                        <span id="m2-balance">0.00</span>
+                        <span class="currency">M2C</span>
+                    </div>
+                </div>
+                <div class="divider"></div>
+                <div class="balance-card">
+                    <h3>USDT Balance</h3>
+                    <div class="balance">
+                        <span id="usdt-balance" class="usdt-color">0.00</span>
+                        <span class="currency">USDT</span>
+                    </div>
+                </div>
+            </header>
+
+            <!-- Tab Contents -->
+            <div id="tab-dashboard" class="tab-content active">
+                <div class="dashboard-grid">
+                    <!-- Mining Control -->
+                    <section class="mining-control-section glass-panel">
+                        <h2>Mining Engine</h2>
+                        <div class="engine-status">
+                            <div class="power-switch">
+                                <input type="checkbox" id="auto-mine-toggle">
+                                <label for="auto-mine-toggle" class="switch-label">
+                                    <span class="switch-inner"></span>
+                                    <span class="switch-switch"></span>
+                                </label>
+                            </div>
+                            <span id="engine-status-text" class="status-offline">ENGINE OFFLINE</span>
+                        </div>
+                        
+                        <div class="hashrate-display">
+                            <h3>Hashrate</h3>
+                            <div class="hashrate-value">
+                                <span id="hashrate">0</span> H/s
+                            </div>
+                        </div>
+
+                        <div class="terminal-container">
+                            <div class="terminal-header">
+                                <div class="terminal-dots"><span></span><span></span><span></span></div>
+                                <span>miner-cli v1.0</span>
+                            </div>
+                            <div class="terminal-body" id="terminal-logs">
+                                > Awaiting connection...<br>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- Blockchain -->
+                    <section class="blockchain-section glass-panel">
+                        <h2>Immutable Ledger</h2>
+                        <div id="blocks-container" class="blocks-container custom-scroll">
+                            <!-- Blocks injected here -->
+                        </div>
+                    </section>
+                </div>
+            </div>
+
+            <div id="tab-swap" class="tab-content">
+                <section class="swap-section glass-panel">
+                    <h2>Decentralized Exchange</h2>
+                    <p class="subtitle">Swap your mined M2Coin for USDT instantly.</p>
+                    
+                    <div class="swap-card">
+                        <div class="swap-input-group">
+                            <label>You Pay (M2Coin)</label>
+                            <input type="number" id="swap-pay" placeholder="0" min="1">
+                        </div>
+                        
+                        <div class="swap-icon-container">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M19 12l-7 7-7-7"></path></svg>
+                        </div>
+                        
+                        <div class="swap-input-group">
+                            <label>You Receive (USDT)</label>
+                            <input type="text" id="swap-receive" placeholder="0" readonly>
+                        </div>
+
+                        <div class="exchange-rate">
+                            Rate: 10 M2C = 1 USDT
+                        </div>
+
+                        <button id="swap-btn" class="glow-on-hover primary-btn">Execute Swap</button>
+                        <div id="swap-status"></div>
+                    </div>
+                </section>
+            </div>
+        </main>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>
