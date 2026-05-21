@@ -9,6 +9,8 @@
     <link rel="stylesheet" href="style.css">
     <!-- Include CryptoJS for client-side SHA-256 hashing -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
+    <!-- Include Ethers.js for Smart Contract interaction -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/5.7.2/ethers.umd.min.js"></script>
 </head>
 <body>
     <div class="background-animation"></div>
@@ -63,7 +65,12 @@
             <!-- Top Header (Balances) -->
             <header class="top-header glass-panel">
                 <div class="balance-card">
-                    <h3>M2Coin Balance</h3>
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+                        <h3>M2Coin Balance</h3>
+                        <button id="mint-onchain-btn" class="metamask-btn" style="padding: 0.3rem 0.6rem; font-size: 0.7rem; border-radius: 5px;">
+                            Mint to Wallet (Smart Contract)
+                        </button>
+                    </div>
                     <div class="balance">
                         <span id="m2-balance">0.00</span>
                         <span class="currency">M2C</span>

@@ -9,7 +9,8 @@ document.addEventListener('DOMContentLoaded', () => {
     
     // Balances
     const m2BalanceEl = document.getElementById('m2-balance');
-    const usdtBalanceEl = document.getElementById('usdt-balance');
+    const usdcBalanceEl = document.getElementById('usdt-balance');
+    const mintOnChainBtn = document.getElementById('mint-onchain-btn');
     
     // Mining Engine
     const autoMineToggle = document.getElementById('auto-mine-toggle');
@@ -67,6 +68,9 @@ document.addEventListener('DOMContentLoaded', () => {
             const randomAddr = "0x" + Array.from({length: 40}, () => Math.floor(Math.random() * 16).toString(16)).join('');
             handleAccountsChanged([randomAddr]);
         });
+
+        // Smart Contract Minting (Ethers.js)
+        mintOnChainBtn.addEventListener('click', mintToSmartContract);
 
         // Auto-Mine Toggle
         autoMineToggle.addEventListener('change', (e) => {
@@ -141,6 +145,61 @@ document.addEventListener('DOMContentLoaded', () => {
             addressDisplay.textContent = userAddress.substring(0, 6) + '...' + userAddress.substring(userAddress.length - 4);
             logTerminal(`Connected to: ${userAddress}`);
             updateBalances();
+        }
+    }
+
+    async function mintToSmartContract() {
+        if (!userAddress) {
+            alert("Please connect MetaMask first!");
+            return;
+        }
+
+        if (typeof window.ethereum === 'undefined' || !window.ethereum.isMetaMask) {
+            alert("MetaMask is required for Smart Contract interactions. Local wallets cannot sign on-chain transactions.");
+            return;
+        }
+
+        try {
+            logTerminal("Initializing Ethers.js provider...");
+            const provider = new ethers.providers.Web3Provider(window.ethereum);
+            const signer = provider.getSigner();
+
+            logTerminal("Fetching M2Coin ABI...");
+            const response = await fetch('/M2CoinABI.json');
+            const abi = await response.json();
+
+            // Placeholder contract address (since we haven't deployed to mainnet/testnet yet)
+            const contractAddress = "0x000000000000000000000000000000000000dEaD"; 
+            const contract = new ethers.Contract(contractAddress, abi, signer);
+
+            const m2Bal = document.getElementById('m2-balance').textContent;
+            if (parseFloat(m2Bal) <= 0) {
+                alert("You need M2Coin balance to mint!");
+                return;
+            }
+
+            logTerminal("Please confirm the transaction in MetaMask...");
+            
+            // Call the mint function on the smart contract
+            // We multiply by 1e18 because decimals = 18 in the Solidity contract
+            const amountToMint = ethers.utils.parseUnits(m2Bal.toString(), 18);
+            
+            // This will trigger the MetaMask popup
+            const tx = await contract.mint(userAddress, amountToMint);
+            
+            logTerminal(`Transaction sent! TX Hash: <span class="log-hash">${tx.hash}</span>`);
+            
+            await tx.wait();
+            logTerminal("Transaction confirmed on the blockchain!", "var(--secondary)");
+            
+        } catch (error) {
+            console.error(error);
+            // Ignore user rejection errors for clean logs
+            if (error.code === 4001) {
+                logTerminal("User rejected the transaction in MetaMask.", "red");
+            } else {
+                logTerminal(`Contract interaction failed: ${error.message.substring(0, 50)}...`, "red");
+            }
         }
     }
 
