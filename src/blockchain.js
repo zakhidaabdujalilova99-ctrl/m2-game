@@ -77,7 +77,7 @@ class Block {
 class Blockchain {
   constructor() {
     this.chain = [this.createGenesisBlock()];
-    this.difficulty = 2; // PoW difficulty
+    this.difficulty = 4; // PoW difficulty
     this.pendingTransactions = [];
     this.miningReward = 100;
   }

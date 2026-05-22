@@ -14,10 +14,13 @@ document.addEventListener('DOMContentLoaded', () => {
     
     // Mining Engine
     const autoMineToggle = document.getElementById('auto-mine-toggle');
+    const manualMineBtn = document.getElementById('manual-mine-btn');
     const engineStatusText = document.getElementById('engine-status-text');
     const hashrateEl = document.getElementById('hashrate');
     const terminalLogs = document.getElementById('terminal-logs');
     const blocksContainer = document.getElementById('blocks-container');
+    const mempoolContainer = document.getElementById('mempool-container');
+    const poolStatsContainer = document.getElementById('pool-stats'); // new UI element
     const difficultyEl = document.getElementById('network-difficulty');
     const targetEl = document.getElementById('network-target');
 
@@ -31,7 +34,8 @@ document.addEventListener('DOMContentLoaded', () => {
     let userAddress = null;
     let isMining = false;
     let hashrateCount = 0;
-    let difficulty = 2;
+    let currentPoolDifficulty = 3;
+    let currentNetworkDifficulty = 4;
 
     // Initialize
     init();
@@ -81,16 +85,41 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             isMining = e.target.checked;
             if (isMining) {
-                engineStatusText.textContent = "ENGINE ONLINE";
+                engineStatusText.textContent = "ENGINE ONLINE (AUTO)";
                 engineStatusText.className = "status-online";
-                logTerminal("Mining Engine Started...");
+                manualMineBtn.disabled = true;
+                logTerminal("Auto-Mining Engine Started...");
                 startMiningLoop();
             } else {
                 engineStatusText.textContent = "ENGINE OFFLINE";
                 engineStatusText.className = "status-offline";
-                logTerminal("Mining Engine Stopped.");
+                manualMineBtn.disabled = false;
+                logTerminal("Auto-Mining Engine Stopped.");
                 hashrateEl.textContent = "0";
             }
+        });
+
+        // Manual Mine Button
+        manualMineBtn.addEventListener('click', async () => {
+            if (!userAddress) {
+                logTerminal("ERROR: Connect wallet first!", "red");
+                alert("Avval hamyonga ulaning!");
+                return;
+            }
+            if (isMining) {
+                logTerminal("Avval Auto-mine ni o'chiring!", "red");
+                return;
+            }
+            manualMineBtn.disabled = true;
+            manualMineBtn.textContent = "⛏️ Mining...";
+            engineStatusText.textContent = "MINING BLOCK...";
+            engineStatusText.className = "status-online";
+            
+            // Temporary set isMining to true to reuse the hash logic
+            isMining = true;
+            logTerminal("Manual mining started...");
+            
+            await startMiningLoop(true); // pass true for manual mode (one-time)
         });
 
         // Hashrate Calculator Loop
@@ -114,7 +143,14 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         fetchBlockchain();
-        fetchDifficulty();
+        fetchMempool();
+        fetchPoolInfo();
+        
+        // Auto-refresh mempool and pool info every 2 seconds
+        setInterval(() => {
+            fetchMempool();
+            fetchPoolInfo();
+        }, 2000);
     }
 
     async function connectMetaMask() {
@@ -203,14 +239,27 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    async function fetchDifficulty() {
+    async function fetchPoolInfo() {
         try {
-            const res = await fetch('/api/difficulty');
-            const data = await res.json();
-            difficulty = data.difficulty;
-            difficultyEl.textContent = difficulty;
-            targetEl.textContent = Array(difficulty + 1).join('0') + '...';
-        } catch(e) {}
+            const res = await fetch('/api/pool/info');
+            const info = await res.json();
+            currentNetworkDifficulty = info.networkDifficulty;
+            currentPoolDifficulty = info.poolDifficulty;
+            
+            difficultyEl.textContent = info.networkDifficulty;
+            targetEl.textContent = Array(info.networkDifficulty + 1).join('0') + '...';
+            
+            if (poolStatsContainer) {
+                const userShares = info.poolShares[userAddress] || 0;
+                poolStatsContainer.innerHTML = `
+                    <div style="display: flex; justify-content: space-between; font-size: 0.8rem; margin-top: 10px; color: var(--text-muted);">
+                        <span>Pool Miners: <b>${info.connectedMiners}</b></span>
+                        <span>Your Shares: <b style="color: var(--primary)">${userShares}</b></span>
+                        <span>Pool Target: <b>${info.poolDifficulty} zeroes</b></span>
+                    </div>
+                `;
+            }
+        } catch (e) {}
     }
 
     async function updateBalances() {
@@ -227,121 +276,273 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch(e) {}
     }
 
-    // Client-side Mining Logic
-    async function startMiningLoop() {
-        if (!isMining) return;
-        
+    // sha256 wrapper using CryptoJS (loaded via CDN in index.html)
+    function sha256(data) {
+        return CryptoJS.SHA256(data).toString();
+    }
+
+    // Pool UI helpers
+    const poolStatusDot   = document.getElementById('pool-status-dot');
+    const poolTargetEl    = document.getElementById('pool-target');
+    const poolNetDiffEl   = document.getElementById('pool-net-difficulty');
+    const poolMySharesEl  = document.getElementById('pool-my-shares');
+    const poolMinersEl    = document.getElementById('pool-miners');
+    const poolProgressBar = document.getElementById('pool-progress-bar');
+    const poolNonceEl     = document.getElementById('pool-nonce');
+    const poolCurrentHash = document.getElementById('pool-current-hash');
+    const poolShareFeed   = document.getElementById('pool-share-feed');
+
+    let myShares = 0;
+
+    function addShareFeedEntry(text, color = '#10b981') {
+        if (!poolShareFeed) return;
+        const el = document.createElement('div');
+        el.style.color = color;
+        const time = new Date().toLocaleTimeString();
+        el.textContent = `[${time}] ${text}`;
+        poolShareFeed.insertBefore(el, poolShareFeed.firstChild);
+        while (poolShareFeed.children.length > 20) {
+            poolShareFeed.removeChild(poolShareFeed.lastChild);
+        }
+    }
+
+    function setPoolOnline(on) {
+        if (!poolStatusDot) return;
+        poolStatusDot.textContent = on ? '● ONLINE' : '● OFFLINE';
+        poolStatusDot.style.color = on ? '#10b981' : '#6b7280';
+        poolStatusDot.style.background = on ? 'rgba(16,185,129,0.15)' : 'rgba(255,255,255,0.06)';
+    }
+
+    // Client-side Pool Mining Logic
+    async function startMiningLoop(isManual = false) {
+        if (!isMining && !isManual) return;
+
         try {
-            logTerminal("Fetching mining job from node...");
-            const res = await fetch('/api/mining-job', {
+            const res = await fetch('/api/pool/job', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ address: userAddress })
             });
-            const job = await res.json();
-            
-            logTerminal(`Job received. Target difficulty: ${difficulty}`);
-            
-            // Start hashing asynchronously so we don't freeze the UI entirely
-            await mineBlock(job);
-            
+            const data = await res.json();
+            const job = data.job;
+            currentPoolDifficulty = data.poolDifficulty;
+
+            setPoolOnline(true);
+            if (poolTargetEl)   poolTargetEl.textContent   = Array(currentPoolDifficulty + 1).join('0') + '...';
+            if (poolNetDiffEl)  poolNetDiffEl.textContent  = currentNetworkDifficulty;
+
+            logTerminal(`Pool job: prev=${job.previousHash.substring(0,8)}...  pool-target=${currentPoolDifficulty}`, 'var(--primary)');
+            addShareFeedEntry(`New job received, prev: ${job.previousHash.substring(0,10)}...`, '#60a5fa');
+
+            await mineBlock(job, isManual);
+
         } catch (error) {
-            logTerminal("Error fetching job: " + error.message, "red");
-            if (isMining) setTimeout(startMiningLoop, 2000);
+            logTerminal('Pool connection error: ' + error.message, 'red');
+            setPoolOnline(false);
+            if (isMining && !isManual) setTimeout(startMiningLoop, 3000);
+            if (isManual) resetManualMining();
         }
     }
 
-    async function mineBlock(block) {
-        const target = Array(difficulty + 1).join('0');
+    function resetManualMining() {
+        isMining = autoMineToggle.checked;
+        manualMineBtn.disabled = false;
+        manualMineBtn.textContent = '⛏️ Mine Block';
+        if (!isMining) {
+            engineStatusText.textContent = 'ENGINE OFFLINE';
+            engineStatusText.className = 'status-offline';
+            hashrateEl.textContent = '0';
+            setPoolOnline(false);
+        } else {
+            engineStatusText.textContent = 'ENGINE ONLINE (AUTO)';
+        }
+    }
+
+    async function mineBlock(block, isManual = false) {
+        const poolTarget = Array(currentPoolDifficulty + 1).join('0');
         block.nonce = 0;
-        
-        logTerminal(`Start hashing Block [Prev: ${block.previousHash.substring(0,10)}...]`);
-        
-        // We use a small delay loop to prevent UI freezing
-        const hashChunk = () => {
-            return new Promise((resolve) => {
-                let found = false;
-                // Compute 1000 hashes per chunk
-                for (let i = 0; i < 1000; i++) {
-                    if (!isMining) { resolve(false); return; }
-                    
-                    const str = block.previousHash + block.timestamp + JSON.stringify(block.transactions) + block.nonce;
-                    const hash = CryptoJS.SHA256(str).toString();
-                    hashrateCount++;
-                    
-                    if (hash.substring(0, difficulty) === target) {
-                        block.hash = hash;
-                        found = true;
-                        break;
-                    }
+
+        return new Promise((resolve) => {
+            const CHUNK = 500; // hashes per frame — controls speed (higher = faster)
+
+            function doChunk() {
+                if (!isMining && !isManual) { resolve(); return; }
+
+                for (let i = 0; i < CHUNK; i++) {
                     block.nonce++;
-                }
-                
-                // Occasional terminal log to look cool
-                if (block.nonce % 5000 === 0 && isMining) {
-                    const tempHash = CryptoJS.SHA256(block.previousHash + block.nonce).toString();
-                    logTerminal(`<span class="log-hash">${tempHash}</span>`);
-                }
-                
-                resolve(found);
-            });
-        };
+                    const raw = block.previousHash + block.timestamp +
+                                JSON.stringify(block.transactions) + block.nonce;
+                    const hash = sha256(raw);
+                    hashrateCount++;
 
-        const executeMining = async () => {
-            let solved = false;
-            while (!solved && isMining) {
-                solved = await hashChunk();
-                // small delay to let UI render
-                await new Promise(r => setTimeout(r, 0));
-            }
-
-            if (solved && isMining) {
-                logTerminal(`Valid hash found: <span class="log-success">${block.hash}</span>`);
-                logTerminal(`Submitting block to network...`);
-                
-                try {
-                    const res = await fetch('/api/submit-block', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ block })
-                    });
-                    const result = await res.json();
-                    
-                    if (result.success) {
-                        logTerminal("Block Accepted! +100 M2Coin Reward", "var(--secondary)");
-                        updateBalances();
-                        fetchBlockchain();
-                    } else {
-                        logTerminal("Block Rejected: " + result.error, "red");
+                    // Update pool UI every 200 nonces
+                    if (block.nonce % 200 === 0) {
+                        if (poolNonceEl)     poolNonceEl.textContent     = block.nonce.toLocaleString();
+                        if (poolCurrentHash) poolCurrentHash.textContent = hash.substring(0, 16) + '...';
+                        // Animate progress bar 0–100 cycling
+                        if (poolProgressBar) {
+                            const pct = (block.nonce % 10000) / 100;
+                            poolProgressBar.style.width = pct + '%';
+                        }
                     }
-                } catch(e) {
-                    logTerminal("Network error submitting block.", "red");
-                }
-                
-                // Immediately start next block
-                if (isMining) {
-                    setTimeout(startMiningLoop, 500);
-                }
-            }
-        };
 
-        executeMining();
+                    if (hash.substring(0, currentPoolDifficulty) === poolTarget) {
+                        // Valid share found!
+                        if (poolProgressBar) poolProgressBar.style.width = '100%';
+                        if (poolNonceEl)     poolNonceEl.textContent     = block.nonce.toLocaleString();
+                        if (poolCurrentHash) poolCurrentHash.textContent = hash.substring(0, 20) + '...';
+
+                        logTerminal('✔ Valid share: ' + hash.substring(0, 20) + '...', 'var(--secondary)');
+                        addShareFeedEntry('Share: ' + hash.substring(0, 20) + '...  ✔');
+
+                        // Submit share async, then restart loop
+                        submitShare(block, hash, isManual).then(resolve);
+                        return;
+                    }
+                }
+
+                // Yield to browser, continue next frame
+                requestAnimationFrame(doChunk);
+            }
+
+            requestAnimationFrame(doChunk);
+        });
+    }
+
+    async function submitShare(block, hash, isManual) {
+        try {
+            const res = await fetch('/api/pool/submit-share', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ block, address: userAddress })
+            });
+            const result = await res.json();
+
+            if (result.success) {
+                myShares++;
+                if (poolMySharesEl) poolMySharesEl.textContent = myShares;
+
+                if (result.isBlock) {
+                    logTerminal('🚀 BLOCK FOUND! Reward distributed to pool miners!', 'var(--secondary)');
+                    addShareFeedEntry('🏆 BLOCK FOUND! Rewards distributed!', '#f59e0b');
+                    updateBalances();
+                    fetchBlockchain();
+                    myShares = 0;
+                    if (poolMySharesEl) poolMySharesEl.textContent = '0';
+                } else {
+                    logTerminal('Share accepted ✔ (+1)', 'var(--primary)');
+                }
+                fetchMempool();
+                fetchPoolInfo();
+            } else {
+                logTerminal('Share rejected: ' + result.error, 'red');
+                addShareFeedEntry('✗ Share rejected: ' + result.error, '#ef4444');
+            }
+        } catch (err) {
+            logTerminal('Network error submitting share.', 'red');
+        }
+
+        // Continue mining
+        if (isMining && !isManual) {
+            setTimeout(() => startMiningLoop(false), 300);
+        } else if (isManual) {
+            resetManualMining();
+        }
     }
 
     async function handleSwap() {
         if (!userAddress) {
-            alert("Connect MetaMask first!");
+            alert("Avval MetaMask yoki Local Wallet ga ulaning!");
             return;
         }
 
         const amount = parseFloat(swapPay.value);
-        if (isNaN(amount) || amount <= 0) return;
+        if (isNaN(amount) || amount <= 0) {
+            swapStatus.textContent = "❌ Miqdorni to'g'ri kiriting!";
+            swapStatus.style.color = "red";
+            return;
+        }
+
+        // Check current balance first
+        let currentM2Balance = 0;
+        try {
+            const balRes = await fetch('/api/balance', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ address: userAddress })
+            });
+            const balData = await balRes.json();
+            currentM2Balance = parseFloat(balData.m2coin) || 0;
+        } catch(e) {}
+
+        if (currentM2Balance < amount) {
+            swapStatus.textContent = `❌ Yetarli M2Coin yo'q! Balans: ${currentM2Balance} M2C`;
+            swapStatus.style.color = "red";
+            logTerminal(`❌ Balans yetarli emas: ${currentM2Balance} M2C`, "red");
+            setTimeout(() => { swapStatus.textContent = ""; }, 5000);
+            return;
+        }
 
         swapBtn.disabled = true;
-        swapBtn.textContent = "Processing...";
-        swapStatus.textContent = "Initiating swap...";
-        swapStatus.style.color = "var(--text-muted)";
+        swapBtn.textContent = "⏳ Kutilmoqda...";
 
+        // === MetaMask Approval ===
+        if (typeof window.ethereum !== 'undefined' && window.ethereum.isMetaMask) {
+            try {
+                logTerminal("🦊 MetaMask ga o'tilmoqda — tasdiqlang...");
+                swapStatus.textContent = "🦊 MetaMask da tasdiqlang...";
+                swapStatus.style.color = "var(--primary)";
+
+                const usdtAmount = (amount / 10).toFixed(2);
+                const swapMessage = `M2Miner DEX — Swap Tasdiqi
+
+${amount} M2Coin → ${usdtAmount} USDT
+
+Wallet: ${userAddress.substring(0,10)}...
+Kurs: 10 M2C = 1 USDT
+Vaqt: ${new Date().toLocaleString()}
+
+Tasdiqlash uchun Sign bosing.`;
+
+                // Opens MetaMask popup — user clicks "Sign" to approve
+                await window.ethereum.request({
+                    method: 'personal_sign',
+                    params: [swapMessage, userAddress]
+                });
+
+                // User approved — now execute swap
+                logTerminal(`✅ MetaMask tasdiqladi! Swap bajarilmoqda...`, "var(--secondary)");
+                swapStatus.textContent = "✅ Tasdiqlandi! Swap bajarilmoqda...";
+                swapStatus.style.color = "var(--secondary)";
+
+                await doSwap(amount);
+
+            } catch (error) {
+                if (error.code === 4001) {
+                    logTerminal("❌ MetaMask da rad etildi (Sign berilmadi).", "red");
+                    swapStatus.textContent = "❌ MetaMask da rad etildi!";
+                } else {
+                    logTerminal("⚠️ MetaMask xatosi: " + error.message.substring(0, 60), "red");
+                    swapStatus.textContent = "❌ Xato yuz berdi!";
+                }
+                swapStatus.style.color = "red";
+                swapBtn.disabled = false;
+                swapBtn.textContent = "Execute Swap";
+                setTimeout(() => { swapStatus.textContent = ""; }, 5000);
+                return;
+            }
+        } else {
+            // Local wallet — swap directly
+            logTerminal("🔑 Local wallet bilan swap bajarilmoqda...");
+            await doSwap(amount);
+        }
+
+        swapBtn.disabled = false;
+        swapBtn.textContent = "Execute Swap";
+        setTimeout(() => { swapStatus.textContent = ""; }, 6000);
+    }
+
+    async function doSwap(amount) {
         try {
             const res = await fetch('/api/swap', {
                 method: 'POST',
@@ -351,26 +552,34 @@ document.addEventListener('DOMContentLoaded', () => {
             const data = await res.json();
 
             if (res.ok) {
-                swapStatus.textContent = "Swap Successful!";
+                const usdtGot = (amount / 10).toFixed(2);
+
+                // ✅ Directly update USDT balance from server response
+                const newUsdt = data.usdt !== undefined ? data.usdt : parseFloat(usdcBalanceEl.textContent || 0) + parseFloat(usdtGot);
+                usdcBalanceEl.textContent = parseFloat(newUsdt).toFixed(2);
+
+                swapStatus.textContent = `✅ +${usdtGot} USDT qo'shildi!`;
                 swapStatus.style.color = "var(--secondary)";
                 swapPay.value = '';
                 swapReceive.value = '';
-                // Since swap adds a pending transaction, we need to mine a block to confirm it.
-                // If auto-mining is on, it will happen soon.
-                logTerminal(`Swap executed. ${amount} M2C sent to pool. Wait for next block to confirm balance.`);
-                updateBalances();
+
+                logTerminal(`🎉 Swap muvaffaqiyatli! ${amount} M2C → ${usdtGot} USDT`, "var(--secondary)");
+                logTerminal(`💰 USDT Balans: ${parseFloat(newUsdt).toFixed(2)} USDT`);
+                logTerminal(`📦 M2Coin ayirilishi uchun blok mine qilinishi kerak...`);
+
+                fetchMempool();
+                // Also refresh all balances from server
+                setTimeout(() => updateBalances(), 500);
             } else {
-                swapStatus.textContent = data.error || "Swap Failed";
+                swapStatus.textContent = "❌ " + (data.error || "Swap muvaffaqiyatsiz");
                 swapStatus.style.color = "red";
+                logTerminal("❌ Swap xatosi: " + (data.error || "Server xatosi"), "red");
             }
         } catch (e) {
-            swapStatus.textContent = "Network Error";
+            swapStatus.textContent = "❌ Tarmoq xatosi!";
             swapStatus.style.color = "red";
+            logTerminal("❌ Server bilan bog'lanishda xato!", "red");
         }
-
-        swapBtn.disabled = false;
-        swapBtn.textContent = "Execute Swap";
-        setTimeout(() => { swapStatus.textContent = ""; }, 5000);
     }
 
     async function fetchBlockchain() {
@@ -379,6 +588,54 @@ document.addEventListener('DOMContentLoaded', () => {
             const chain = await res.json();
             renderBlockchain(chain);
         } catch (e) {}
+    }
+
+    async function fetchMempool() {
+        try {
+            const res = await fetch('/api/mempool');
+            const pool = await res.json();
+            renderMempool(pool);
+        } catch (e) {}
+    }
+
+    function generateTxHtml(tx) {
+        if (!tx.fromAddress) {
+            return `
+                <div class="tx-item tx-reward">
+                    <div><span>System Reward:</span> +${tx.amount} M2C</div>
+                    <div><span>To:</span> ${tx.toAddress.substring(0,20)}...</div>
+                </div>
+            `;
+        } else if (tx.amount < 0) {
+            return `
+                <div class="tx-item tx-burn">
+                    <div><span>Swap/Burn:</span> ${tx.amount} M2C</div>
+                    <div><span>From:</span> ${tx.toAddress.substring(0,20)}...</div>
+                </div>
+            `;
+        } else {
+            return `
+                <div class="tx-item">
+                    <div><span>Transfer:</span> ${tx.amount} M2C</div>
+                    <div><span>From:</span> ${tx.fromAddress.substring(0,20)}...</div>
+                    <div><span>To:</span> ${tx.toAddress.substring(0,20)}...</div>
+                </div>
+            `;
+        }
+    }
+
+    function renderMempool(pool) {
+        if (!pool || pool.length === 0) {
+            mempoolContainer.innerHTML = '<div class="text-muted" style="text-align: center; margin-top: 1rem; font-size: 0.8rem;">Mempool empty</div>';
+            return;
+        }
+
+        let html = '<div class="tx-list">';
+        pool.forEach(tx => {
+            html += generateTxHtml(tx);
+        });
+        html += '</div>';
+        mempoolContainer.innerHTML = html;
     }
 
     function renderBlockchain(chain) {
@@ -394,6 +651,14 @@ document.addEventListener('DOMContentLoaded', () => {
             let txHtml = block.transactions.length === 0 ? 
                 '<span class="tx-badge">Genesis Block</span>' : 
                 `<span class="tx-badge">${block.transactions.length} Transactions</span>`;
+
+            if (block.transactions.length > 0) {
+                txHtml += '<div class="tx-list">';
+                block.transactions.forEach(tx => {
+                    txHtml += generateTxHtml(tx);
+                });
+                txHtml += '</div>';
+            }
 
             blockEl.innerHTML = `
                 <div class="block-header">

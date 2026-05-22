@@ -89,7 +89,7 @@
             <!-- Tab Contents -->
             <div id="tab-dashboard" class="tab-content active">
                 <div class="dashboard-grid">
-                    <!-- Mining Control -->
+                    <!-- Mining Engine -->
                     <section class="mining-control-section glass-panel">
                         <h2>Mining Engine</h2>
                         <div class="engine-status">
@@ -110,7 +110,49 @@
                             </div>
                         </div>
 
-                        <div class="terminal-container">
+                        <!-- Mining Pool Panel -->
+                        <div class="pool-panel glass-panel" style="margin-top: 1rem; padding: 1rem; border: 1px solid rgba(14,165,233,0.3); border-radius: 10px; background: rgba(14,165,233,0.05);">
+                            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 0.8rem;">
+                                <h3 style="margin:0; font-size: 0.95rem; color: var(--primary);">⛏️ Mining Pool</h3>
+                                <span id="pool-status-dot" style="font-size: 0.7rem; background: rgba(255,255,255,0.06); padding: 2px 8px; border-radius: 20px; color: var(--text-muted);">● OFFLINE</span>
+                            </div>
+                            <div id="pool-stats" style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-bottom: 0.8rem;">
+                                <div style="background: rgba(255,255,255,0.04); padding: 0.5rem; border-radius: 6px;">
+                                    <div style="font-size: 0.65rem; color: var(--text-muted);">POOL TARGET</div>
+                                    <div id="pool-target" style="font-size: 0.9rem; color: var(--primary); font-family: monospace;">000...</div>
+                                </div>
+                                <div style="background: rgba(255,255,255,0.04); padding: 0.5rem; border-radius: 6px;">
+                                    <div style="font-size: 0.65rem; color: var(--text-muted);">NET DIFFICULTY</div>
+                                    <div id="pool-net-difficulty" style="font-size: 0.9rem; color: #f59e0b; font-family: monospace;">4</div>
+                                </div>
+                                <div style="background: rgba(255,255,255,0.04); padding: 0.5rem; border-radius: 6px;">
+                                    <div style="font-size: 0.65rem; color: var(--text-muted);">YOUR SHARES</div>
+                                    <div id="pool-my-shares" style="font-size: 0.9rem; color: var(--secondary); font-family: monospace;">0</div>
+                                </div>
+                                <div style="background: rgba(255,255,255,0.04); padding: 0.5rem; border-radius: 6px;">
+                                    <div style="font-size: 0.65rem; color: var(--text-muted);">POOL MINERS</div>
+                                    <div id="pool-miners" style="font-size: 0.9rem; color: #a78bfa; font-family: monospace;">0</div>
+                                </div>
+                            </div>
+                            <!-- Nonce progress bar -->
+                            <div style="margin-bottom: 0.5rem;">
+                                <div style="font-size: 0.65rem; color: var(--text-muted); margin-bottom: 4px;">HASHING PROGRESS</div>
+                                <div style="background: rgba(255,255,255,0.06); border-radius: 4px; height: 6px; overflow: hidden;">
+                                    <div id="pool-progress-bar" style="width: 0%; height: 100%; background: linear-gradient(90deg, var(--primary), var(--secondary)); border-radius: 4px; transition: width 0.3s;"></div>
+                                </div>
+                                <div style="display:flex; justify-content: space-between; font-size: 0.6rem; color: var(--text-muted); margin-top: 2px;">
+                                    <span>Nonce: <span id="pool-nonce">0</span></span>
+                                    <span id="pool-current-hash" style="max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"></span>
+                                </div>
+                            </div>
+                            <!-- Share feed -->
+                            <div style="font-size: 0.65rem; color: var(--text-muted); margin-bottom: 4px;">SHARE FEED</div>
+                            <div id="pool-share-feed" style="max-height: 80px; overflow-y: auto; font-family: monospace; font-size: 0.65rem; background: rgba(0,0,0,0.2); border-radius: 4px; padding: 4px 6px;">
+                                <div style="color: var(--text-muted);">Waiting for pool connection...</div>
+                            </div>
+                        </div>
+
+                        <div class="terminal-container" style="margin-top: 1rem;">
                             <div class="terminal-header">
                                 <div class="terminal-dots"><span></span><span></span><span></span></div>
                                 <span>miner-cli v1.0</span>
@@ -121,15 +163,34 @@
                         </div>
                     </section>
 
-                    <!-- Blockchain -->
-                    <section class="blockchain-section glass-panel">
-                        <h2>Immutable Ledger</h2>
-                        <div id="blocks-container" class="blocks-container custom-scroll">
-                            <!-- Blocks injected here -->
+                    <!-- Blockchain and Mempool -->
+                    <section class="blockchain-section glass-panel" style="display: flex; flex-direction: column; gap: 1rem;">
+                        <div class="mempool-area">
+                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+                                <h2>Mempool (Pending Txs)</h2>
+                                <button id="manual-mine-btn" class="metamask-btn" style="padding: 0.3rem 0.8rem; font-size: 0.8rem; background: var(--secondary); color: white; border-color: var(--secondary);">
+                                    ⛏️ Mine Block
+                                </button>
+                            </div>
+                            <p style="font-size: 0.75rem; color: var(--text-muted); margin-bottom: 1rem; line-height: 1.4;">
+                                Mempool - tarmoqdagi tasdiqlanmagan tranzaksiyalar kutish zali. 
+                                Mining Pool ushbu tranzaksiyalarni yig'ib blokka joylashtiradi.
+                            </p>
+                            <div id="mempool-container" class="blocks-container custom-scroll" style="min-height: 120px; max-height: 200px; border-bottom: 1px solid var(--border-color); padding-bottom: 1rem; margin-bottom: 1rem;">
+                                <div class="text-muted" style="text-align: center; margin-top: 1rem; font-size: 0.8rem;">Mempool empty</div>
+                            </div>
+                        </div>
+
+                        <div class="ledger-area" style="flex: 1; display: flex; flex-direction: column; overflow: hidden;">
+                            <h2>Immutable Ledger</h2>
+                            <div id="blocks-container" class="blocks-container custom-scroll">
+                                <!-- Blocks injected here -->
+                            </div>
                         </div>
                     </section>
                 </div>
             </div>
+
 
             <div id="tab-swap" class="tab-content">
                 <section class="swap-section glass-panel">
